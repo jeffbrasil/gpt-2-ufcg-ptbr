@@ -1,0 +1,23 @@
+{
+  "model": {
+    "vocab_size": 16000,
+    "context_length": 256,
+    "emb_dim": 256,
+    "n_heads": 4,
+    "n_layers": 4,
+    "drop_rate": 0.1,
+    "qkv_bias": false
+  },
+  "training": {
+    "seed": 123,
+    "batch_size": 32,
+    "num_epochs": 1,
+    "lr_max": 4e-4,
+    "lr_min": 1e-6,
+    "warmup_frac": 0.1,
+    "weight_decay": 0.1,
+    "grad_clip": 1.0,
+    "eval_iter": 50,
+    "save_freq": 250
+  }
+}
