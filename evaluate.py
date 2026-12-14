@@ -1,21 +1,13 @@
 import argparse
-import hashlib
 import json
 import math
 import torch
 import torch.nn.functional as F
 
+from src.checkpoint_utils import CHECKPOINTS_REMOTOS, calcular_sha256, garantir_checkpoint
 from src.dataset import criar_dataloader, tokenizar_arquivo_txt
 from src.model import criar_modelo
 from src.tokenizer_utils import TokenizadorUFCG, obter_bytes_por_token
-
-
-def calcular_sha256(caminho: str) -> str:
-    h = hashlib.sha256()
-    with open(caminho, "rb") as f:
-        for bloco in iter(lambda: f.read(1 << 20), b""):
-            h.update(bloco)
-    return h.hexdigest()
 
 
 @torch.no_grad()
@@ -43,9 +35,9 @@ def avaliar_bpb(model, loader, bytes_por_token: torch.Tensor, device: torch.devi
 
 def main():
     parser = argparse.ArgumentParser(description="Avaliação de BPB e Perplexidade em arquivo de texto.")
-    parser.add_argument("--checkpoint", type=str, required=True, help="Caminho para o checkpoint (.pt).")
     parser.add_argument("--model_type", type=str, required=True, choices=["vanilla", "rmsnorm"], help="Arquitetura do modelo.")
     parser.add_argument("--test_file", type=str, required=True, help="Caminho para o arquivo .txt de avaliação.")
+    parser.add_argument("--checkpoint", type=str, default=None, help="Caminho local do checkpoint (.pt). Se omitido, baixa do Drive.")
     parser.add_argument("--tokenizer", type=str, default="tokenizer/tokenizer.json", help="Caminho para o tokenizer.json.")
     parser.add_argument("--config", type=str, default="configs/base_11m.json", help="Caminho para o JSON de configuração.")
     parser.add_argument("--batch_size", type=int, default=32, help="Tamanho do lote na avaliação.")
@@ -55,13 +47,15 @@ def main():
         cfg = json.load(f)["model"]
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    sha256_ckpt = calcular_sha256(args.checkpoint)
+    ckpt_path = garantir_checkpoint(args.model_type, args.checkpoint)
+    sha256_ckpt = calcular_sha256(ckpt_path)
+    sha256_esperado = CHECKPOINTS_REMOTOS[args.model_type]["sha256"]
 
     tokenizer = TokenizadorUFCG(args.tokenizer)
     bytes_por_token = obter_bytes_por_token(tokenizer)
 
     model = criar_modelo(args.model_type, cfg).to(device)
-    ckpt = torch.load(args.checkpoint, map_location=device, weights_only=False)
+    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
     state_dict = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
     model.load_state_dict(state_dict)
 
@@ -79,8 +73,8 @@ def main():
 
     loss_media, ppl, bpb = avaliar_bpb(model, test_loader, bytes_por_token, device)
 
-    print(f"Checkpoint : {args.checkpoint}")
-    print(f"SHA-256    : {sha256_ckpt}")
+    print(f"Checkpoint : {ckpt_path}")
+    print(f"SHA-256    : {sha256_ckpt} ({'OK' if sha256_ckpt == sha256_esperado else 'DIVERGENTE'})")
     print(f"Modelo     : {args.model_type}")
     print(f"Arquivo    : {args.test_file} ({len(test_ids):,} tokens)")
     print(f"Loss Média : {loss_media:.4f}")
